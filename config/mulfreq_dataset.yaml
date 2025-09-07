@@ -3,7 +3,7 @@ dataset:
   grid: 64
   batch_size: 512
   statistics: 
-    path: "dataset/preprocess/statistic/mulfreq.hdf5"
+    path: "/home/dc-su2/PI_surrogate/src/data/statistic/mulfreq_train01_val01_test01_rotation200_etachi.hdf5"
     values:
       - name: velocity
         stats: ['mean','std']
@@ -20,7 +20,7 @@ model:
   epochs: 500
   alpha: 0.8
   # pretrained_encoder: "/home/dp332/dp332/dc-su2/results/pretrained.pth"
-  resume_checkpoint: "/home/dp332/dp332/dc-su2/results/mulfreq/ro_200_2/ro_200_2.pth"
+  resume_checkpoint: "/home/dc-su2/rds/rds-dirac-dp225-5J9PXvIKVV8/3DResNet/grid64/mulfreq/pretrained_tanh_1/best_sofar_pretrained_tanh_1.pth"
 
 optimizer:
   type: "adam"
@@ -42,7 +42,7 @@ scheduler:
       T_max: 50
       eta_min: 0.001
 
-ddp_on: False
+ddp_on: false
 output:
   save_path: "results/mulfreq"
   log_file: "log_file.txt"

@@ -261,14 +261,14 @@ class ChunkLoadingDataset(Dataset):
             mini_batch_size (int): The size of the mini-batches for each loaded chunk.
             transform (callable, optional): Optional transform to be applied on a sample.
         """
-        self.file_list = load_txt(file_list_path)# List of chunked file paths (e.g., ['batch_0.hdf5', 'batch_1.hdf5', ...])
+        self.file_list = load_txt(file_list_path)[:1]# List of chunked file paths (e.g., ['batch_0.hdf5', 'batch_1.hdf5', ...])
         self.mini_batch_size = mini_batch_size
         # Store the number of samples in each file
 
         self.file_lengths = []
         for file_path in self.file_list:
             with h5.File(file_path, 'r') as f:
-                self.file_lengths.append(f['input'].shape[0])
+                self.file_lengths.append(f['coemunet_input'][:10].shape[0])
 
         # Calculate cumulative number of samples (for indexing)
         self.cumulative_file_lengths = np.cumsum(self.file_lengths)
@@ -292,9 +292,9 @@ class ChunkLoadingDataset(Dataset):
         file_path = self.file_list[file_idx]
         with h5.File(file_path, 'r') as f:
             start_idx = mini_batch_idx
-            end_idx = min(start_idx + self.mini_batch_size, f['input'].shape[0])
-            input_data = f['input'][start_idx:end_idx]
-            output_data = f['output'][start_idx:end_idx]
+            end_idx = min(start_idx + self.mini_batch_size, f['coemunet_input'].shape[0])
+            input_data = f['coemunet_input'][start_idx:end_idx]
+            output_data = f['output'][start_idx:end_idx,-2:-1]
 
         input_tensor = torch.tensor(input_data, dtype=torch.float32)
         output_tensor = torch.tensor(output_data, dtype=torch.float32)

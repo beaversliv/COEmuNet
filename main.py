@@ -21,7 +21,7 @@ import socket
 import yaml
 import argparse
 def main(config): 
-    logger        = Logging(config['output']['save_dir'], config['output']['logfile_name'])
+    logger        = Logging(config['output']['save_path'], config['output']['log_file'])
     if config['ddp_on']:
         ## Initialize DDP components
         world_size    = int(os.environ.get("SLURM_NTASKS"))
@@ -31,7 +31,7 @@ def main(config):
         setup(rank, world_size)
         local_rank = int(os.environ['SLURM_LOCALID'])
 
-        device = torch.device("cuda:0")         # Always 0 now
+        device = torch.device(f"cuda:{local_rank}")         # Always 0 now
         torch.cuda.set_device(device)
         print(f"[Rank {rank}] CUDA_VISIBLE_DEVICES = {os.environ['CUDA_VISIBLE_DEVICES']}")
         print(f"[Rank {rank}] Model will use device: {torch.cuda.current_device()} - {torch.cuda.get_device_name()}")
@@ -41,17 +41,6 @@ def main(config):
         local_rank = 0
         gpus_per_node = int(os.environ.get("SLURM_GPUS_ON_NODE", 0))
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-    ## Initialize any necessary components for DDP
-    world_size    = int(os.environ.get("SLURM_NTASKS"))
-    rank          = int(os.environ.get("SLURM_PROCID"))
-    gpus_per_node = int(os.environ.get("SLURM_GPUS_ON_NODE",torch.cuda.device_count()))
-    num_workers = int(os.environ.get("SLURM_CPUS_PER_TASK", 1))
-    logger        = Logging(config['output']['save_path'], config['output']['log_file'])
-
-    setup(rank, world_size)
-    local_rank = rank - gpus_per_node * (rank // gpus_per_node)
-
     # num_workers is shared across gpu and multi-gpu mode
     num_workers = int(os.environ.get("SLURM_CPUS_PER_TASK", 1))
     logger.info(f'device name:{device}',rank,True)
@@ -103,9 +92,9 @@ def main(config):
     )
     # init model and optimizer
     if config['dataset']['name'] == 'mulfreq':
-        model = Net3D(7,config['dataset']['grid']).to(local_rank)
+        model = Net3D(7,config['dataset']['grid'])
     else:
-        model = Net(config['dataset']['grid'],in_channels=64,out_channels=1).to(local_rank)
+        model = Net(config['dataset']['grid'],in_channels=64,out_channels=1)
 
     optimizer_params = config['optimizer']['params']
     optimizer = torch.optim.Adam(model.parameters(), **optimizer_params)
@@ -149,11 +138,21 @@ def main(config):
     # move model to device 
     model.to(device)
     if config.get('ddp_on',False):
-        model = DDP(model, device_ids=[0], find_unused_parameters=False)
+        model = DDP(model, device_ids=[local_rank], find_unused_parameters=False)
 
     loss_object = FreqMse(alpha=config['model']['alpha'])
     # Create the Trainer instance
-    trainer = Trainer(model, train_dataloader, test_dataloader, optimizer,loss_object,config,rank,local_rank, world_size,logger,scheduler=scheduler)
+    trainer = Trainer(ddp_model = model, 
+                    train_dataloader=train_dataloader, 
+                    test_dataloader =test_dataloader, 
+                    optimizer       = optimizer,
+                    loss_object     = loss_object,
+                    config          = config,
+                    rank            = rank,
+                    device          = device, 
+                    world_size      = world_size,
+                    logger          = logger,
+                    scheduler=scheduler)
 
     start = time.time()
     logger.info(f'Rank {rank} starts training\n')

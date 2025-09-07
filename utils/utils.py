@@ -255,23 +255,39 @@ class HistoryShow:
         plt.savefig(history_save_path)
                 
 class Logging:
-    def __init__(self, file_dir:str, file_name:str):
+    def __init__(self, file_dir: str, file_name: str):
+        """
+        Args:
+            file_dir (str): Directory to save the log file.
+            file_name (str): Name of the log file.
+            log_rank_only (bool): If True, only rank 0 logs messages.
+        """
         try:
-            # Attempt to create the directory if it does not exist
-            os.makedirs(file_dir, exist_ok=True)  # exist_ok=True avoids errors if directory already exists
+            os.makedirs(file_dir, exist_ok=True)
         except Exception as e:
             print(f"Warning: Failed to create directory {file_dir}. {e}")
+        
         self.log_file = os.path.join(file_dir, file_name)
-        open(self.log_file, 'a').close()
+        open(self.log_file, 'w').close()  # Clear file
 
-    def info(self, message, gpu_rank=0, console=True):
-        # only log rank 0 GPU if running with multiple GPUs/multiple nodes.
-        if gpu_rank is None or gpu_rank == 0:
+    def info(self, message: str, rank: int = 0, force: bool = False, console: bool = True):
+        """
+        Log message from rank 0 or force all ranks to log.
+
+        Args:
+            message (str): Message to log.
+            rank (int): Current process rank.
+            force (bool): If True, logs regardless of rank.
+            console (bool): Whether to print to console.
+        """
+        if force or rank == 0:
+           
+            # full_message = f"[Rank {rank}] {message}"
             if console:
                 print(message)
-
-            with open(self.log_file, 'a') as f:  # a for append to the end of the file.
+            with open(self.log_file, 'a') as f:
                 print(message, file=f)
+
 def zoomin_imshow(target,pred):
     '''
     input: single paried target and pred, in original space

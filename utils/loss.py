@@ -127,7 +127,8 @@ class EvaluationMetrics:
             or_pred = pred
 
         maxrel_calculation = MaxRel(or_target,or_pred)
-        maxrel_value = maxrel_calculation.maxrel(center_size=0)
+        maxrel_per_sample = maxrel_calculation.maxrel(center_size=0)
+        maxrel_value = torch.median(maxrel_per_sample) # a median of medians
         return maxrel_value # maxrel per sample
     def calculate_zncc(self,target,pred):
         """
@@ -167,7 +168,7 @@ class EvaluationMetrics:
             zncc_values_per_image[i] = torch.mean(zncc_values)
         # the mean accross 7 freq, returns a scalar    
         zncc = torch.mean(zncc_values_per_image)
-        return zncc_values_per_image
+        return zncc
     
     def calculate_ssim(self,target,pred):
         target,pred = self.dim_reduction(target,pred)
@@ -186,7 +187,7 @@ class EvaluationMetrics:
             ssim_scores[freq] = freq_ssim
         # the mean accross 7 freq, returns a scalar    
         ssim = torch.mean(ssim_scores)
-        return ssim_scores
+        return ssim
     def evaluate(self, target, output):
         """
         Evaluate all metrics and store results.

@@ -233,7 +233,7 @@ class Trainer:
 
         self.config           = config
         self.rank             = rank # global rank, world_size -1, distinguish each process
-        self.device       = device
+        self.device           = device
         self.world_size       = world_size # num GPUs
         # Define the optimizer for the DDP model
         self.optimizer        = optimizer
@@ -259,18 +259,17 @@ class Trainer:
         for bidx, samples in enumerate(self.train_dataloader):
             # data, target = samples[0].squeeze(0).to(self.local_rank), samples[1].squeeze(0).squeeze(dim=1).to(self.local_rank)
             data, target,_ = samples[0].squeeze(0).to(self.device), samples[1].squeeze(0).to(self.device),samples[2]
-            self.optimizer.zero_grad()
             output = self.ddp_model(data)
             soble_loss,mse = self.loss_object(target, output)
             loss = soble_loss + mse
-           
+            self.optimizer.zero_grad()
             loss.backward()
             self.optimizer.step()
             total_loss += loss.detach()
             total_soble += soble_loss.detach()
             total_mse += mse.detach()
             if bidx % 50 == 0:
-                self.logger.info(f'Train batch [{bidx}/{len(self.train_dataloader)}]: freq loss: {soble_loss:.4f}, mse:{mse:.4f}, total loss:{loss:.4f}',gpu_rank=self.rank)
+                self.logger.info(f'Train batch [{bidx}/{len(self.train_dataloader)}]: freq loss: {soble_loss:.4f}, mse:{mse:.4f}, total loss:{loss:.4f}',self.rank,True)
             # self.logger.info(f'aggreate loss for batch {bidx}')
         epoch_loss = total_loss / len(self.train_dataloader)  # divide number of batches
         epoch_soble = total_soble / len(self.train_dataloader)
@@ -289,7 +288,7 @@ class Trainer:
         with torch.no_grad():
             for bidx, samples in enumerate(self.test_dataloader):
                 # data, target = samples[0].squeeze(0).to(self.local_rank), samples[1].squeeze(0).squeeze(dim=1).to(self.local_rank)
-                data, target,_ = samples[0].squeeze(0).to(self.local_rank), samples[1].squeeze(0).to(self.local_rank),samples[2]
+                data, target,_ = samples[0].squeeze(0).to(self.device), samples[1].squeeze(0).to(self.device),samples[2]
                 pred = self.ddp_model(data)
                 soble_loss,mse = self.loss_object(target, pred)
 
@@ -300,11 +299,11 @@ class Trainer:
                 relative_loss_epoch.append(metrics['maxrel'])
                 zncc_epoch.append(metrics['zncc'])
                 ssim_epoch.append(metrics['ssim'])
-                batch_loss += loss.sum()
-                batch_mse += mse.sum()
-                batch_freq_loss += soble_loss.sum()
+                total_loss += loss.sum()
+                total_mse_loss += mse.sum()
+                total_freq_loss += soble_loss.sum()
                 if bidx % 50 == 0:
-                    self.logger.info(f'Test batch [{bidx}/{len(self.test_dataloader)}]: freq loss: {soble_loss:.4f}, mse:{mse:.4f}, total loss:{loss:.4f}',gpu_rank=self.rank)
+                    self.logger.info(f'Test batch [{bidx}/{len(self.test_dataloader)}]: freq loss: {soble_loss:.4f}, mse:{mse:.4f}, total loss:{loss:.4f}',self.rank,True)
         if dist.is_initialized():
             total_loss_tensor = torch.tensor(total_loss, device=self.device)
             dist.all_reduce(total_loss_tensor, op=dist.ReduceOp.SUM)
@@ -333,11 +332,10 @@ class Trainer:
             val_maxrel = torch.median(torch.stack(relative_loss_epoch))
 
         # maxrel in certain rank
-        val_maxrel = torch.stack(relative_loss_epoch)
+        val_maxrel = torch.median(torch.stack(relative_loss_epoch))
         # ssim in certain rank
-        val_zncc   = torch.stack(zncc_epoch)
-        val_ssim   = torch.stack(ssim_epoch)
-        
+        val_zncc   = torch.mean(torch.stack(zncc_epoch))
+        val_ssim   = torch.mean(torch.stack(ssim_epoch))
         results = {
             'val_loss': val_epoch_loss,
             'val_feature':val_epoch_soble,
@@ -349,22 +347,22 @@ class Trainer:
 
         return results
     def run(self):
-        stop_signal = torch.tensor([0], device=self.local_rank)
+        stop_signal = torch.tensor([0],device=self.device)
         for epoch in tqdm(range(self.config['model']['epochs']), disable=self.rank != 0):  # Disable tqdm progress bar except for rank 0
             epoch_loss,epoch_soble,epoch_mse = self.train()
             results = self.test() #todo 
             torch.cuda.empty_cache()  # Clear cache after training            
 
             # Update history on master process
-            if torch.distributed.get_rank() == 0:
+            if self.rank == 0:
                 record_values = {
-                    'train_loss':epoch_loss.cpu().item(),
-                    'train_feature':epoch_soble.cpu().item(),
-                    'train_mse':epoch_mse.cpu().item(),
-                    'val_loss':results['val_loss'].cpu().item(),
-                    'val_feature':results['val_feature'].cpu().item(),
-                    'val_mse':results['val_mse'].cpu().item(),
-                    'val_maxrel':results['maxrel'].cpu().item(),
+                    'train_loss':epoch_loss,
+                    'train_feature':epoch_soble,
+                    'train_mse':epoch_mse,
+                    'val_loss':results['val_loss'],
+                    'val_feature':results['val_feature'],
+                    'val_mse':results['val_mse'],
+                    'val_maxrel':results['maxrel'],
                     'val_zncc':results['zncc'].cpu().tolist(),
                     'val_ssim': results['ssim'].cpu().tolist()
                 }
